@@ -120,6 +120,9 @@ class MainActivity : AppCompatActivity() {
         Ui.tile(col, "🧪", "ทดสอบการแปล", "พิมพ์เอง หรือเลือกภาพหน้าจอเกม", topDp = 0) {
             startActivity(Intent(this, TestActivity::class.java))
         }
+        Ui.tile(col, "🎬", "ทดสอบด้วยวิดีโอ", "เล่นคลิปเกมในแอป แปลสด พร้อมวัดความเร็ว") {
+            startActivity(Intent(this, VideoTestActivity::class.java))
+        }
         engineSub = Ui.tile(col, "✨", "ตัวแปล", "") { openSettings() }
         voiceSub = Ui.tile(col, "🔊", "พากย์เสียงไทย", "") {
             s.voiceEnabled = !s.voiceEnabled

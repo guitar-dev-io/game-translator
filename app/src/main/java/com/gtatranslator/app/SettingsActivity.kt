@@ -119,6 +119,10 @@ class SettingsActivity : AppCompatActivity() {
         }
         sync()
 
+        Ui.switchRow(engineCard, "โชว์คำแปลด่วนก่อน",
+            "ระหว่างรอ Gemini Nano / Gemini / Claude จะโชว์คำแปลจาก ML Kit ก่อน (มี ⌛) แล้วแทนที่ด้วยคำแปลที่ดีกว่า",
+            s.quickPreview, topDp = 16) { s.quickPreview = it }
+
         // ================= สไตล์การแปล =================
         Ui.section(col, "สไตล์การแปล")
         val style = Ui.card(col)

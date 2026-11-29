@@ -80,6 +80,11 @@ class AppSettings(ctx: Context) {
         get() = p.getInt("voiceRate", 13)
         set(v) = p.edit().putInt("voiceRate", v).apply()
 
+    /** โชว์คำแปลด่วนจาก ML Kit ก่อน ระหว่างรอตัวแปลหลัก (Gemini Nano / ออนไลน์) */
+    var quickPreview: Boolean
+        get() = p.getBoolean("quickPreview", true)
+        set(v) = p.edit().putBoolean("quickPreview", v).apply()
+
     var showOriginal: Boolean
         get() = p.getBoolean("showOriginal", true)
         set(v) = p.edit().putBoolean("showOriginal", v).apply()
