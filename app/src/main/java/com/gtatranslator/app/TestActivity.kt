@@ -101,7 +101,7 @@ class TestActivity : AppCompatActivity() {
         val imgCard = Ui.card(col)
         Ui.note(imgCard, "แคปหน้าจอตอนที่มีซับขึ้น แล้วเลือกภาพนั้น แอปจะอ่านซับ (OCR) แล้วแปลให้", 0)
         onlySubtitle = Ui.switchRow(imgCard, "อ่านเฉพาะแถบซับ",
-            "ตามที่ตั้งไว้ ${s.regionTop}–${s.regionTop + s.regionHeight}% ของจอ", true)
+            "ตามที่ตั้งไว้ ${s.regionTop}–${s.regionTop + s.regionHeight}% ของจอ", true) {}
         Ui.button(imgCard, "🖼  เลือกภาพจากแกลเลอรี") { pickImage.launch("image/*") }
         preview = ImageView(this).apply { adjustViewBounds = true; visibility = View.GONE }
         imgCard.addView(preview, Ui.lp(top = 10, ctx = this))
