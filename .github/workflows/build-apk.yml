@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -18,7 +21,21 @@ jobs:
           gradle-version: "8.11.1"
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Rename APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk GtaTranslator.apk
       - uses: actions/upload-artifact@v4
         with:
           name: GtaTranslator-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: GtaTranslator.apk
+      # ลิงก์ดาวน์โหลดถาวร: https://github.com/<owner>/<repo>/releases/latest/download/GtaTranslator.apk
+      - name: Publish to Releases
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: GTA Translator (build ${{ github.run_number }})
+          make_latest: true
+          files: GtaTranslator.apk
+          body: |
+            ดาวน์โหลด GtaTranslator.apk แล้วติดตั้งบนมือถือ Android
+            (ต้องอนุญาต "ติดตั้งแอปจากแหล่งที่ไม่รู้จัก")
