@@ -8,35 +8,31 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.SystemClock
 import android.provider.Settings
-import android.text.InputType
-import android.view.View
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
-import android.widget.Button
-import android.widget.CheckBox
-import android.widget.EditText
+import android.view.Gravity
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
-import android.widget.ScrollView
-import android.widget.SeekBar
-import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.core.widget.doAfterTextChanged
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.launch
 
+/** หน้าแรก: เลือกแหล่งภาพ, ปุ่มเริ่ม/หยุดใหญ่, ทางลัด */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var s: AppSettings
     private val remotePlayPkg = "com.playstation.remoteplay"
-    private var afterStart: () -> Unit = {}
+    private val youtubePkg = "com.google.android.youtube"
+
+    private lateinit var heroCircle: TextView
+    private lateinit var heroStatus: TextView
+    private lateinit var heroTitle: TextView
+    private lateinit var heroHint: TextView
+    private lateinit var engineSub: TextView
+    private lateinit var voiceSub: TextView
+    private lateinit var layoutSub: TextView
+    private lateinit var statusEngine: TextView
+    private lateinit var statusApp: TextView
 
     private val projectionLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
@@ -46,7 +42,8 @@ class MainActivity : AppCompatActivity() {
                     .putExtra(ScreenTranslateService.EXTRA_CODE, res.resultCode)
                     .putExtra(ScreenTranslateService.EXTRA_DATA, data)
                 ContextCompat.startForegroundService(this, i)
-                afterStart()
+                heroCircle.postDelayed({ refresh() }, 600)
+                openTargetApp()
             } else toast("ต้องอนุญาตการจับภาพหน้าจอก่อน")
         }
 
@@ -56,326 +53,152 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         s = AppSettings(this)
-        setContentView(buildUi())
+        build()
     }
 
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    override fun onResume() {
+        super.onResume()
+        refresh()
+    }
 
-    private fun buildUi(): View {
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(24), dp(20), dp(32))
+    private fun dp(v: Int) = Ui.dp(this, v)
+
+    private fun build() {
+        val col = Ui.screen(this)
+
+        // ---------- หัว ----------
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(Ui.text(this, "字", 24f, Ui.TEXT, true).apply {
+            gravity = Gravity.CENTER
+            background = Ui.gradient(this@MainActivity, intArrayOf(Ui.PURPLE, Ui.PINK, Ui.ORANGE), 14)
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
+        titles.addView(Ui.text(this, "GTA Translator", 24f, Ui.TEXT, true))
+        titles.addView(Ui.text(this, "PS5 · แปลซับเป็นไทยแบบเรียลไทม์", 13f, Ui.SUB))
+        head.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(Ui.text(this, "⚙", 22f).apply {
+            gravity = Gravity.CENTER
+            background = Ui.rounded(this@MainActivity, Ui.CARD, 999)
+            Ui.ripple(this)
+            setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
+        }, LinearLayout.LayoutParams(dp(46), dp(46)))
+        col.addView(head)
+
+        // ---------- แหล่งภาพ ----------
+        Ui.section(col, "เล่นผ่านอะไร")
+        Ui.chips(col, listOf(
+            "remoteplay" to "🎮 PS Remote Play",
+            "camera" to "📷 กล้องส่องทีวี",
+            "youtube" to "▶ YouTube",
+            "any" to "🧩 แอปอื่น",
+        ), s.source) { s.source = it; refresh() }
+
+        // ---------- การ์ดเริ่ม ----------
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.rounded(this@MainActivity, Ui.CARD, 26, Ui.PINK)
+            setPadding(dp(18), dp(22), dp(18), dp(22))
+            Ui.ripple(this)
+            setOnClickListener { toggle() }
         }
-        fun title(t: String) = TextView(this).apply {
-            text = t; textSize = 18f; setPadding(0, dp(18), 0, dp(6))
-            paint.isFakeBoldText = true
-        }.also { col.addView(it) }
-        fun note(t: String) = TextView(this).apply { text = t; textSize = 14f; alpha = 0.8f }
-            .also { col.addView(it) }
-        fun button(t: String, onClick: () -> Unit) = Button(this).apply {
-            text = t; isAllCaps = false; setOnClickListener { onClick() }
-        }.also { col.addView(it) }
-        fun slider(label: String, min: Int, max: Int, value: Int, unit: String,
-                   parent: LinearLayout = col, save: (Int) -> Unit) {
-            val tv = TextView(this).apply { text = "$label: $value$unit" }
-            parent.addView(tv)
-            parent.addView(SeekBar(this).apply {
-                this.max = max - min
-                progress = value - min
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(b: SeekBar?, p: Int, fromUser: Boolean) {
-                        tv.text = "$label: ${p + min}$unit"; save(p + min)
-                    }
-                    override fun onStartTrackingTouch(b: SeekBar?) {}
-                    override fun onStopTrackingTouch(b: SeekBar?) {}
-                })
-            })
+        heroCircle = Ui.text(this, "▶", 40f, Ui.TEXT, true).apply {
+            gravity = Gravity.CENTER
+            elevation = Ui.dpf(this@MainActivity, 8)
         }
+        hero.addView(heroCircle, LinearLayout.LayoutParams(dp(108), dp(108)))
+        val heroCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), 0, 0, 0) }
+        heroStatus = Ui.text(this, "", 13f, Ui.GREEN, true)
+        heroTitle = Ui.text(this, "", 26f, Ui.TEXT, true)
+        heroHint = Ui.text(this, "", 13f, Ui.SUB)
+        heroCol.addView(heroStatus); heroCol.addView(heroTitle); heroCol.addView(heroHint)
+        hero.addView(heroCol, LinearLayout.LayoutParams(0, -2, 1f))
+        col.addView(hero, Ui.lp(top = 14, ctx = this))
 
-        col.addView(TextView(this).apply {
-            text = "GTA Translator"; textSize = 26f; paint.isFakeBoldText = true
-        })
-        note("แปลซับเกม PS5 เป็นภาษาไทยแบบ realtime\nอย่าลืมเปิดซับภาษาอังกฤษในเกม (Settings > Display > Subtitles)")
-
-        button("🧪 โหมดทดสอบการแปล (พิมพ์เอง / เลือกภาพหน้าจอ)") {
+        // ---------- ทางลัด ----------
+        Ui.section(col, "การทำงานด่วน")
+        Ui.tile(col, "🧪", "ทดสอบการแปล", "พิมพ์เอง หรือเลือกภาพหน้าจอเกม", topDp = 0) {
             startActivity(Intent(this, TestActivity::class.java))
         }
+        engineSub = Ui.tile(col, "✨", "ตัวแปล", "") { openSettings() }
+        voiceSub = Ui.tile(col, "🔊", "พากย์เสียงไทย", "") {
+            s.voiceEnabled = !s.voiceEnabled
+            refresh()
+            toast(if (s.voiceEnabled) "เปิดพากย์เสียง (มีผลตอนเริ่มแปลครั้งถัดไป)" else "ปิดพากย์เสียง")
+        }
+        layoutSub = Ui.tile(col, "กก", "รูปแบบคำบรรยาย", "") { openSettings() }
 
-        title("1. ตัวแปล")
-        val group = RadioGroup(this)
-        val rbDevice = RadioButton(this).apply {
-            id = View.generateViewId()
-            text = "ในเครื่อง (ฟรี ไม่ต้องใช้เน็ต): ใช้ Gemini Nano ถ้าเครื่องรองรับ ไม่งั้นใช้ ML Kit"
-        }
-        val rbGemini = RadioButton(this).apply {
-            id = View.generateViewId(); text = "Gemini: แปลดี มีโควตาฟรีรายวัน ต้องมี API key (ฟรี) + เน็ต"
-        }
-        val rbClaude = RadioButton(this).apply {
-            id = View.generateViewId(); text = "Claude: แปลดีที่สุด เข้าใจสแลง ต้องมี API key + เน็ต"
-        }
-        val rbMl = RadioButton(this).apply {
-            id = View.generateViewId(); text = "ML Kit อย่างเดียว: เร็วสุด แต่แปลแข็ง"
-        }
-        group.addView(rbDevice); group.addView(rbGemini); group.addView(rbClaude); group.addView(rbMl)
-        col.addView(group)
-
-        // ---------- ตั้งค่า Gemini ----------
-        val geminiBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(4), 0, dp(8))
-        }
-        col.addView(geminiBox)
-        geminiBox.addView(TextView(this).apply {
-            text = "สร้าง API key ฟรีได้ที่ aistudio.google.com > Get API key (ไม่ต้องใส่บัตรเครดิต)\n" +
-                "โควตาฟรีจำกัดจำนวนครั้งต่อวัน ถ้าหมด แอปจะแปลในเครื่องแทนอัตโนมัติ"
-            alpha = 0.8f
-        })
-        geminiBox.addView(Button(this).apply {
-            text = "เปิด Google AI Studio เพื่อสร้าง key"; isAllCaps = false
-            setOnClickListener {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")))
+        // ---------- สถานะ ----------
+        Ui.section(col, "สถานะ")
+        val grid = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun statusCard(icon: String, title: String): TextView {
+            val c = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Ui.rounded(this@MainActivity, Ui.CARD, 18)
+                setPadding(dp(14), dp(12), dp(14), dp(12))
             }
-        })
-        geminiBox.addView(EditText(this).apply {
-            hint = "Gemini API key"
-            setText(s.geminiKey)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            doAfterTextChanged { s.geminiKey = it?.toString() ?: "" }
-        })
-        geminiBox.addView(TextView(this).apply {
-            text = "โมเดล (ค่าเริ่มต้น gemini-3.1-flash-lite: ถูกและเร็ว เหมาะกับงานแปล)"
-            setPadding(0, dp(8), 0, 0)
-        })
-        geminiBox.addView(EditText(this).apply {
-            setText(s.geminiModel)
-            doAfterTextChanged { if (!it.isNullOrBlank()) s.geminiModel = it.toString() }
-        })
-        val geminiResult = TextView(this).apply { setPadding(0, dp(6), 0, 0); textSize = 15f }
-        geminiBox.addView(Button(this).apply {
-            text = "🧪 ทดสอบ Gemini (แปลประโยคตัวอย่าง)"; isAllCaps = false
-            setOnClickListener {
-                if (s.geminiKey.isBlank()) { geminiResult.text = "❌ ยังไม่ได้ใส่ API key"; return@setOnClickListener }
-                geminiResult.text = "กำลังทดสอบ ${s.geminiModel}…"
-                isEnabled = false
-                lifecycleScope.launch {
-                    val sample = "You forget a thousand things every day, pal. Make sure this is one of 'em."
-                    val t0 = SystemClock.elapsedRealtime()
-                    geminiResult.text = try {
-                        val out = GeminiTranslator(s.geminiKey, s.geminiModel, s.keepProfanity, s.extraInstructions)
-                            .translate(sample, emptyList())
-                        "✅ ใช้งานได้ (${SystemClock.elapsedRealtime() - t0} ms)\n$sample\n→ $out"
-                    } catch (e: Exception) {
-                        "❌ ${e.message}"
-                    }
-                    isEnabled = true
-                }
-            }
-        })
-        geminiBox.addView(geminiResult)
-
-        // ---------- ตรวจ Gemini Nano ----------
-        val deviceBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(4), 0, dp(8))
+            c.addView(Ui.text(this, "$icon  $title", 13f, Ui.SUB, true))
+            val v = Ui.text(this, "", 14f, Ui.TEXT, true)
+            c.addView(v)
+            grid.addView(c, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
+            return v
         }
-        col.addView(deviceBox)
-        val nanoResult = TextView(this).apply { setPadding(0, dp(6), 0, 0); textSize = 15f }
-        deviceBox.addView(Button(this).apply {
-            text = "🧪 ตรวจว่าเครื่องนี้แปลด้วย Gemini Nano ได้ไหม"; isAllCaps = false
-            setOnClickListener {
-                isEnabled = false
-                nanoResult.text = "กำลังตรวจ…"
-                lifecycleScope.launch {
-                    nanoResult.text = try {
-                        val nano = NanoTranslator(s.keepProfanity, s.extraInstructions)
-                        val err = nano.prepare { msg -> nanoResult.post { nanoResult.text = msg } }
-                        if (err != null) "❌ $err\nแอปจะใช้ ML Kit ในเครื่องแทน (ยังแปลได้ แต่แข็งกว่า)"
-                        else {
-                            val sample = "You forget a thousand things every day, pal. Make sure this is one of 'em."
-                            val t0 = SystemClock.elapsedRealtime()
-                            val out = nano.translate(sample, emptyList())
-                            "✅ ใช้ Gemini Nano ได้ (${SystemClock.elapsedRealtime() - t0} ms)\n$sample\n→ $out"
-                        }
-                    } catch (t: Throwable) {
-                        "❌ เครื่องนี้ใช้ Gemini Nano ไม่ได้ (${t.message})\nแอปจะใช้ ML Kit แทน"
-                    }
-                    isEnabled = true
-                }
-            }
-        })
-        deviceBox.addView(nanoResult)
+        statusEngine = statusCard("✨", "ตัวแปล")
+        statusApp = statusCard("🎮", "แอปที่ใช้")
+        col.addView(grid)
 
-        // ---------- ตั้งค่า Claude ----------
-        val claudeBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(4), 0, dp(8))
-        }
-        col.addView(claudeBox)
-        fun label(t: String) = TextView(this).apply {
-            text = t; setPadding(0, dp(12), 0, dp(2)); paint.isFakeBoldText = true
-        }.also { claudeBox.addView(it) }
-
-        label("API key")
-        val key = EditText(this).apply {
-            hint = "sk-ant-… (สร้างได้ที่ console.anthropic.com)"
-            setText(s.apiKey)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            doAfterTextChanged { s.apiKey = it?.toString() ?: "" }
-        }.also { claudeBox.addView(it) }
-
-        label("โมเดล")
-        val models = listOf(
-            "claude-haiku-5-5" to "Haiku 5.5: เร็วสุด ถูกสุด (แนะนำ)",
-            "claude-sonnet-5-5" to "Sonnet 5.5: แปลดีขึ้น ช้ากว่า",
-            "claude-opus-5-5" to "Opus 5.5: แปลดีที่สุด ช้าและแพงสุด",
-            "" to "กำหนดเอง…",
-        )
-        val customIdx = models.size - 1
-        val customModel = EditText(this).apply {
-            hint = "ชื่อโมเดล เช่น claude-sonnet-5-5"
-            setText(s.claudeModel)
-        }
-        val spinner = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity,
-                android.R.layout.simple_spinner_dropdown_item, models.map { it.second })
-        }
-        val startIdx = models.indexOfFirst { it.first == s.claudeModel }.let { if (it < 0) customIdx else it }
-        spinner.setSelection(startIdx)
-        customModel.visibility = if (startIdx == customIdx) View.VISIBLE else View.GONE
-        spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
-                if (pos != customIdx) {
-                    s.claudeModel = models[pos].first
-                    customModel.visibility = View.GONE
-                } else {
-                    customModel.visibility = View.VISIBLE
-                    if (customModel.text.isNotBlank()) s.claudeModel = customModel.text.toString()
-                }
-            }
-            override fun onNothingSelected(p: AdapterView<*>?) {}
-        }
-        customModel.doAfterTextChanged {
-            if (spinner.selectedItemPosition == customIdx && !it.isNullOrBlank()) s.claudeModel = it.toString()
-        }
-        claudeBox.addView(spinner); claudeBox.addView(customModel)
-
-        val testResult = TextView(this).apply { setPadding(0, dp(6), 0, 0); textSize = 15f }
-        claudeBox.addView(Button(this).apply {
-            text = "🧪 ทดสอบ Claude (แปลประโยคตัวอย่าง)"; isAllCaps = false
-            setOnClickListener {
-                if (s.apiKey.isBlank()) { testResult.text = "❌ ยังไม่ได้ใส่ API key"; return@setOnClickListener }
-                testResult.text = "กำลังทดสอบ ${s.claudeModel}…"
-                isEnabled = false
-                lifecycleScope.launch {
-                    val sample = "You forget a thousand things every day, pal. Make sure this is one of 'em."
-                    val t0 = SystemClock.elapsedRealtime()
-                    testResult.text = try {
-                        val out = ClaudeTranslator(s.apiKey, s.claudeModel, s.keepProfanity, s.extraInstructions)
-                            .translate(sample, emptyList())
-                        "✅ ใช้งานได้ (${SystemClock.elapsedRealtime() - t0} ms)\n$sample\n→ $out"
-                    } catch (e: Exception) {
-                        "❌ ${e.message}"
-                    }
-                    isEnabled = true
-                }
-            }
-        })
-        claudeBox.addView(testResult)
-
-        // ---------- สไตล์การแปล (ใช้กับ Gemini, Claude และ Gemini Nano) ----------
-        val styleBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        col.addView(styleBox)
-        styleBox.addView(TextView(this).apply {
-            text = "สไตล์การแปล (ใช้กับ AI ทุกตัว ยกเว้น ML Kit)"; textSize = 16f
-            setPadding(0, dp(14), 0, dp(4)); paint.isFakeBoldText = true
-        })
-        styleBox.addView(CheckBox(this).apply {
-            text = "แปลคำหยาบตามต้นฉบับ (ปิด = แปลให้สุภาพลง)"
-            isChecked = s.keepProfanity
-            setOnCheckedChangeListener { _, c -> s.keepProfanity = c }
-        })
-        slider("จำนวนบทพูดก่อนหน้าที่ใช้เป็นบริบท", 0, 8, s.contextLines, " บรรทัด", styleBox) { s.contextLines = it }
-
-        styleBox.addView(TextView(this).apply {
-            text = "คำสั่งเพิ่มเติม / คำศัพท์เฉพาะ"; setPadding(0, dp(10), 0, dp(2))
-        })
-        styleBox.addView(EditText(this).apply {
-            hint = "เช่น\n- เรียก Lamar ว่า ลามาร์\n- ใช้ กู/มึง ได้\n- 'homie' = เพื่อนซี้"
-            setText(s.extraInstructions)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            minLines = 3
-            gravity = android.view.Gravity.TOP or android.view.Gravity.START
-            doAfterTextChanged { s.extraInstructions = it?.toString() ?: "" }
-        })
-
-        fun syncTranslator() {
-            claudeBox.visibility = if (s.translator == "claude") View.VISIBLE else View.GONE
-            deviceBox.visibility = if (s.translator == "device") View.VISIBLE else View.GONE
-            geminiBox.visibility = if (s.translator == "gemini") View.VISIBLE else View.GONE
-            styleBox.visibility = if (s.translator == "mlkit") View.GONE else View.VISIBLE
-        }
-        group.check(when (s.translator) { "claude" -> rbClaude.id; "gemini" -> rbGemini.id; "mlkit" -> rbMl.id; else -> rbDevice.id })
-        group.setOnCheckedChangeListener { _, id ->
-            s.translator = when (id) { rbClaude.id -> "claude"; rbGemini.id -> "gemini"; rbMl.id -> "mlkit"; else -> "device" }
-            syncTranslator()
-        }
-        syncTranslator()
-
-        title("2. ตำแหน่งซับและการแสดงผล")
-        slider("แถบซับเริ่มที่", 40, 95, s.regionTop, "% ของจอ") { s.regionTop = it }
-        slider("ความสูงแถบซับ", 6, 40, s.regionHeight, "%") { s.regionHeight = it }
-        slider("ขนาดตัวอักษรคำแปล", 12, 36, s.fontSize, "sp") { s.fontSize = it }
-        col.addView(CheckBox(this).apply {
-            text = "แสดงภาษาอังกฤษด้านบนคำแปล"
-            isChecked = s.showOriginal
-            setOnCheckedChangeListener { _, c -> s.showOriginal = c }
-        })
-
-        title("🔊 พากย์เสียงไทย")
-        col.addView(CheckBox(this).apply {
-            text = "อ่านคำแปลออกเสียงภาษาไทย"
-            isChecked = s.voiceEnabled
-            setOnCheckedChangeListener { _, c -> s.voiceEnabled = c }
-        })
-        slider("ความเร็วเสียงพากย์ (10 = ปกติ)", 6, 25, s.voiceRate, "") { s.voiceRate = it }
-        note("แนะนำให้ปิดเสียงพูดในเกม หรือใส่หูฟังฟังเสียงพากย์")
-
-        title("3. แบบ A: เล่นผ่าน PS Remote Play บนมือถือเครื่องนี้")
-        note("ต้องเปิด Remote Play ใน PS5 ก่อน (Settings > System > Remote Play)\nตอนขออนุญาตจับภาพ ให้เลือก \"ทั้งหน้าจอ\"")
-        button("▶ เริ่มแปล + เปิด PS Remote Play") {
-            afterStart = { toast("เริ่มแปลแล้ว กำลังเปิด PS Remote Play…"); openRemotePlay() }
-            startScreenMode()
-        }
-        button("เปิด PS Remote Play อย่างเดียว") { openRemotePlay() }
-        button("■ หยุดแปล") {
-            startService(Intent(this, ScreenTranslateService::class.java).setAction(ScreenTranslateService.ACTION_STOP))
-        }
-
-        title("ทดลองกับ YouTube / แอปอื่น")
-        note("เปิดคลิปเกม GTA ที่มีซับภาษาอังกฤษบน YouTube แล้วหมุนจอแนวนอนเต็มจอ แอปจะแปลซับที่อยู่ในแถบซับ (ปรับตำแหน่งได้ในข้อ 2)")
-        button("▶ เริ่มแปล + เปิด YouTube") {
-            afterStart = {
-                toast("เริ่มแปลแล้ว เปิดคลิปที่มีซับภาษาอังกฤษได้เลย")
-                val yt = packageManager.getLaunchIntentForPackage("com.google.android.youtube")
-                startActivity(yt ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=gta+5+cutscene+subtitles")))
-            }
-            startScreenMode()
-        }
-        button("▶ เริ่มแปลอย่างเดียว (เปิดแอปไหนก็ได้เอง)") {
-            afterStart = { toast("เริ่มแปลแล้ว สลับไปแอปที่ต้องการได้เลย"); moveTaskToBack(true) }
-            startScreenMode()
-        }
-
-        title("3. แบบ B: ส่องกล้องไปที่จอทีวี")
-        note("ใช้ได้กับทุกแบบ ไม่ต้องใช้ Remote Play (เหมาะถ้าแบบ A ได้ภาพดำ)")
-        button("📷 เปิดโหมดกล้อง") {
-            startActivity(Intent(this, CameraActivity::class.java))
-        }
-
-        return ScrollView(this).apply { addView(col) }
+        Ui.note(col, "\nอย่าลืมเปิดซับภาษาอังกฤษในเกม: Settings > Display > Subtitles", 8)
+            .gravity = Gravity.CENTER
     }
 
-    private fun startScreenMode() {
+    private fun refresh() {
+        val running = ScreenTranslateService.running
+        heroCircle.text = if (running) "■" else "▶"
+        heroCircle.background = Ui.gradient(this,
+            if (running) intArrayOf(Ui.RED, 0xFFB8406A.toInt()) else intArrayOf(Ui.PURPLE, Ui.PINK, Ui.ORANGE), oval = true)
+        heroStatus.text = if (running) "● กำลังแปลอยู่" else "● พร้อม"
+        heroStatus.setTextColor(if (running) Ui.ORANGE else Ui.GREEN)
+        heroTitle.text = if (running) "หยุดแปล" else "เริ่มแปล"
+        heroHint.text = when {
+            running -> "แตะเพื่อหยุด หรือหยุดจากแถบแจ้งเตือน"
+            s.source == "camera" -> "วางมือถือให้กล้องเห็นจอทีวี แล้วเล็งซับให้อยู่ในกรอบ"
+            s.source == "youtube" -> "เปิดคลิปที่มีซับภาษาอังกฤษ แล้วหมุนจอเต็มจอ"
+            s.source == "any" -> "เริ่มแล้วสลับไปแอปที่มีซับภาษาอังกฤษ"
+            else -> "เปิดเกมโดยเปิดคำบรรยายไว้ แล้วกดเริ่ม"
+        }
+
+        val engine = when (s.translator) {
+            "gemini" -> if (s.geminiKey.isBlank()) "Gemini (ยังไม่ใส่ key → ใช้ในเครื่อง)" else "Gemini · ${s.geminiModel}"
+            "claude" -> if (s.apiKey.isBlank()) "Claude (ยังไม่ใส่ key → ใช้ในเครื่อง)" else "Claude · ${s.claudeModel}"
+            "mlkit" -> "ML Kit ในเครื่อง"
+            else -> "ในเครื่อง (Gemini Nano / ML Kit)"
+        }
+        engineSub.text = engine
+        statusEngine.text = when (s.translator) { "gemini" -> "Gemini"; "claude" -> "Claude"; "mlkit" -> "ML Kit"; else -> "ในเครื่อง" }
+        voiceSub.text = if (s.voiceEnabled) "เปิดอยู่ · แตะเพื่อปิด" else "ปิดอยู่ · แตะเพื่อเปิด"
+        layoutSub.text = "ตัวอักษร ${s.fontSize}sp · แถบซับ ${s.regionTop}–${s.regionTop + s.regionHeight}% ของจอ"
+        statusApp.text = when (s.source) {
+            "remoteplay" -> if (installed(remotePlayPkg)) "Remote Play ✓" else "ยังไม่ได้ติดตั้ง"
+            "youtube" -> if (installed(youtubePkg)) "YouTube ✓" else "เปิดในเว็บ"
+            "camera" -> "กล้องหลัง"
+            else -> "แอปใดก็ได้"
+        }
+    }
+
+    private fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java))
+
+    private fun installed(pkg: String) = packageManager.getLaunchIntentForPackage(pkg) != null
+
+    private fun toggle() {
+        if (ScreenTranslateService.running) {
+            startService(Intent(this, ScreenTranslateService::class.java).setAction(ScreenTranslateService.ACTION_STOP))
+            heroCircle.postDelayed({ refresh() }, 400)
+            return
+        }
+        if (s.source == "camera") {
+            startActivity(Intent(this, CameraActivity::class.java))
+            return
+        }
         if ((s.translator == "claude" && s.apiKey.isBlank()) || (s.translator == "gemini" && s.geminiKey.isBlank()))
             toast("ยังไม่ได้ใส่ API key: จะแปลในเครื่องแทน")
         if (!Settings.canDrawOverlays(this)) {
@@ -393,9 +216,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun requestCapture() {
-        if (ScreenTranslateService.running) {
-            toast("กำลังแปลอยู่แล้ว"); afterStart(); return
-        }
         val mpm = getSystemService(MediaProjectionManager::class.java)
         val intent = if (Build.VERSION.SDK_INT >= 34)
             mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
@@ -403,17 +223,24 @@ class MainActivity : AppCompatActivity() {
         projectionLauncher.launch(intent)
     }
 
-    private fun openRemotePlay() {
-        val launch = packageManager.getLaunchIntentForPackage(remotePlayPkg)
-        if (launch != null) startActivity(launch)
-        else try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$remotePlayPkg")))
+    private fun openTargetApp() {
+        when (s.source) {
+            "remoteplay" -> openOrStore(remotePlayPkg, null)
+            "youtube" -> openOrStore(youtubePkg, "https://www.youtube.com/results?search_query=gta+5+cutscene+subtitles")
+            else -> { toast("เริ่มแปลแล้ว สลับไปแอปที่ต้องการได้เลย"); moveTaskToBack(true) }
+        }
+    }
+
+    private fun openOrStore(pkg: String, webFallback: String?) {
+        val launch = packageManager.getLaunchIntentForPackage(pkg)
+        if (launch != null) { startActivity(launch); return }
+        val url = webFallback ?: "market://details?id=$pkg"
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         } catch (e: Exception) {
-            startActivity(Intent(Intent.ACTION_VIEW,
-                Uri.parse("https://play.google.com/store/apps/details?id=$remotePlayPkg")))
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$pkg")))
         }
     }
 
     private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_LONG).show()
-
 }

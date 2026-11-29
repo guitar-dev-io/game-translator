@@ -31,9 +31,8 @@ class TestActivity : AppCompatActivity() {
     private lateinit var input: EditText
     private lateinit var output: TextView
     private lateinit var info: TextView
-    private lateinit var engine: Spinner
     private lateinit var preview: ImageView
-    private lateinit var onlySubtitle: CheckBox
+    private lateinit var onlySubtitle: androidx.appcompat.widget.SwitchCompat
     private var speaker: Speaker? = null
 
     private val mlkit by lazy { MlKitTranslator() }
@@ -42,11 +41,11 @@ class TestActivity : AppCompatActivity() {
     private var nanoError: String? = null
 
     private val engines = listOf(
-        "auto" to "ตามที่ตั้งไว้ในหน้าแรก",
-        "nano" to "Gemini Nano (ในเครื่อง)",
-        "gemini" to "Gemini (ออนไลน์)",
-        "claude" to "Claude (ออนไลน์)",
-        "mlkit" to "ML Kit (ในเครื่อง)",
+        "auto" to "ตามที่ตั้งไว้",
+        "nano" to "📱 Gemini Nano",
+        "gemini" to "✨ Gemini",
+        "claude" to "🧠 Claude",
+        "mlkit" to "⚡ ML Kit",
     )
 
     private val samples = listOf(
@@ -63,84 +62,49 @@ class TestActivity : AppCompatActivity() {
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
+    private var choice = "auto"
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         s = AppSettings(this)
+        val col = Ui.screen(this)
+        Ui.header(this, col, "ทดสอบการแปล")
         speaker = Speaker(this, s.voiceRate / 10f) { info.text = it }
 
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(24), dp(20), dp(32))
-        }
-        fun title(t: String) = TextView(this).apply {
-            text = t; textSize = 16f; setPadding(0, dp(14), 0, dp(4)); paint.isFakeBoldText = true
-        }.also { col.addView(it) }
+        Ui.section(col, "ตัวแปล")
+        Ui.chips(col, engines, choice) { choice = it }
 
-        col.addView(TextView(this).apply { text = "🧪 ทดสอบการแปล"; textSize = 24f; paint.isFakeBoldText = true })
-
-        title("ตัวแปล")
-        engine = Spinner(this).apply {
-            adapter = ArrayAdapter(this@TestActivity, android.R.layout.simple_spinner_dropdown_item, engines.map { it.second })
-        }
-        col.addView(engine)
-
-        title("ข้อความภาษาอังกฤษ")
-        input = EditText(this).apply {
-            hint = "พิมพ์หรือวางข้อความที่อยากแปล"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            minLines = 3
-            gravity = Gravity.TOP or Gravity.START
-            setText(samples[0])
-        }
-        col.addView(input)
-
+        Ui.section(col, "ข้อความภาษาอังกฤษ")
+        val inCard = Ui.card(col)
+        input = Ui.field(inCard, "พิมพ์หรือวางข้อความที่อยากแปล", samples[0], multiline = true) {}
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(Button(this).apply {
-            text = "🎲 ประโยคตัวอย่าง"; isAllCaps = false
-            setOnClickListener {
-                val cur = samples.indexOf(input.text.toString())
-                input.setText(samples[(cur + 1) % samples.size])
-            }
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        row.addView(Button(this).apply {
-            text = "ล้าง"; isAllCaps = false
-            setOnClickListener { input.setText(""); output.text = ""; info.text = "" }
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        col.addView(row)
-
-        col.addView(Button(this).apply {
-            text = "▶ แปล"; isAllCaps = false; textSize = 18f
-            setOnClickListener { translate() }
-        })
-
-        title("คำแปล")
-        output = TextView(this).apply { textSize = 20f; setTextIsSelectable(true); setPadding(0, dp(4), 0, dp(4)) }
-        col.addView(output)
-        info = TextView(this).apply { textSize = 13f; alpha = 0.7f }
-        col.addView(info)
-        col.addView(Button(this).apply {
-            text = "🔊 อ่านออกเสียงคำแปล"; isAllCaps = false
-            setOnClickListener { speaker?.speak(output.text.toString()) }
-        })
-
-        title("ทดสอบจากภาพหน้าจอเกม")
-        col.addView(TextView(this).apply {
-            text = "แคปหน้าจอตอนที่มีซับขึ้น แล้วเลือกภาพนั้น แอปจะอ่านซับ (OCR) แล้วแปลให้ดู"
-            alpha = 0.8f
-        })
-        onlySubtitle = CheckBox(this).apply {
-            text = "อ่านเฉพาะแถบซับ (ตามตำแหน่งที่ตั้งไว้ ${s.regionTop}–${s.regionTop + s.regionHeight}% ของจอ)"
-            isChecked = true
+        val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        row.addView(left, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = Ui.dp(this@TestActivity, 8) })
+        row.addView(right, LinearLayout.LayoutParams(0, -2, 1f))
+        inCard.addView(row)
+        Ui.button(left, "🎲 สุ่มประโยค", filled = false) {
+            val cur = samples.indexOf(input.text.toString())
+            input.setText(samples[(cur + 1) % samples.size])
         }
-        col.addView(onlySubtitle)
-        col.addView(Button(this).apply {
-            text = "🖼 เลือกภาพจากแกลเลอรี"; isAllCaps = false
-            setOnClickListener { pickImage.launch("image/*") }
-        })
-        preview = ImageView(this).apply { adjustViewBounds = true; visibility = View.GONE }
-        col.addView(preview, LinearLayout.LayoutParams(-1, -2))
+        Ui.button(right, "ล้าง", filled = false) { input.setText(""); output.text = ""; info.text = "" }
+        Ui.button(inCard, "▶  แปล", topDp = 12) { translate() }
 
-        setContentView(ScrollView(this).apply { addView(col) })
+        Ui.section(col, "คำแปล")
+        val outCard = Ui.card(col)
+        output = Ui.text(this, "", 21f, Ui.ORANGE, true).apply { setTextIsSelectable(true) }
+        outCard.addView(output)
+        info = Ui.note(outCard, "", 6)
+        Ui.button(outCard, "🔊 ฟังเสียงพากย์", filled = false) { speaker?.speak(output.text.toString()) }
+
+        Ui.section(col, "ทดสอบจากภาพหน้าจอเกม")
+        val imgCard = Ui.card(col)
+        Ui.note(imgCard, "แคปหน้าจอตอนที่มีซับขึ้น แล้วเลือกภาพนั้น แอปจะอ่านซับ (OCR) แล้วแปลให้", 0)
+        onlySubtitle = Ui.switchRow(imgCard, "อ่านเฉพาะแถบซับ",
+            "ตามที่ตั้งไว้ ${s.regionTop}–${s.regionTop + s.regionHeight}% ของจอ", true)
+        Ui.button(imgCard, "🖼  เลือกภาพจากแกลเลอรี") { pickImage.launch("image/*") }
+        preview = ImageView(this).apply { adjustViewBounds = true; visibility = View.GONE }
+        imgCard.addView(preview, Ui.lp(top = 10, ctx = this))
     }
 
     private fun ocrImage(uri: Uri) {
@@ -161,7 +125,7 @@ class TestActivity : AppCompatActivity() {
                 val text = ocr.read(crop)
                 if (text.isBlank()) {
                     info.text = "❌ อ่านข้อความไม่เจอ" +
-                        if (onlySubtitle.isChecked) " ลองเอาติ๊ก 'อ่านเฉพาะแถบซับ' ออก หรือปรับตำแหน่งซับในหน้าแรก" else ""
+                        if (onlySubtitle.isChecked) " ลองเอาติ๊ก 'อ่านเฉพาะแถบซับ' ออก หรือปรับตำแหน่งซับในหน้าตั้งค่า" else ""
                     return@launch
                 }
                 input.setText(text)
@@ -176,7 +140,6 @@ class TestActivity : AppCompatActivity() {
     private fun translate() {
         val text = input.text.toString().trim()
         if (text.isEmpty()) { info.text = "พิมพ์ข้อความก่อน"; return }
-        val choice = engines[engine.selectedItemPosition].first
         output.text = "…"
         info.text = "กำลังแปล…"
         lifecycleScope.launch {
@@ -185,7 +148,7 @@ class TestActivity : AppCompatActivity() {
                 val (name, tr) = pickTranslator(choice)
                 val out = tr.translate(text, emptyList())
                 output.text = out
-                info.text = "✅ $name · ${SystemClock.elapsedRealtime() - t0} ms"
+                info.text = "✅ แปลด้วย $name · ${SystemClock.elapsedRealtime() - t0} ms"
             } catch (e: Exception) {
                 output.text = ""
                 info.text = "❌ ${e.message}"
@@ -200,11 +163,11 @@ class TestActivity : AppCompatActivity() {
         } else choice
         return when (c) {
             "gemini" -> {
-                if (s.geminiKey.isBlank()) throw RuntimeException("ยังไม่ได้ใส่ Gemini API key ในหน้าแรก")
+                if (s.geminiKey.isBlank()) throw RuntimeException("ยังไม่ได้ใส่ Gemini API key ในหน้าตั้งค่า")
                 "Gemini ${s.geminiModel}" to GeminiTranslator(s.geminiKey, s.geminiModel, s.keepProfanity, s.extraInstructions)
             }
             "claude" -> {
-                if (s.apiKey.isBlank()) throw RuntimeException("ยังไม่ได้ใส่ Claude API key ในหน้าแรก")
+                if (s.apiKey.isBlank()) throw RuntimeException("ยังไม่ได้ใส่ Claude API key ในหน้าตั้งค่า")
                 "Claude ${s.claudeModel}" to ClaudeTranslator(s.apiKey, s.claudeModel, s.keepProfanity, s.extraInstructions)
             }
             "nano", "device" -> {

@@ -12,6 +12,11 @@ class AppSettings(ctx: Context) {
 
     val useClaude: Boolean get() = translator == "claude"
 
+    /** แหล่งภาพ: remoteplay | youtube | any | camera */
+    var source: String
+        get() = p.getString("source", "remoteplay") ?: "remoteplay"
+        set(v) = p.edit().putString("source", v).apply()
+
     var apiKey: String
         get() = p.getString("apiKey", "") ?: ""
         set(v) = p.edit().putString("apiKey", v.trim()).apply()
