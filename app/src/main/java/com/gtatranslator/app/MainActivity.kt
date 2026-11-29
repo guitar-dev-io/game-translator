@@ -36,6 +36,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var s: AppSettings
     private val remotePlayPkg = "com.playstation.remoteplay"
+    private var afterStart: () -> Unit = {}
 
     private val projectionLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
@@ -45,8 +46,7 @@ class MainActivity : AppCompatActivity() {
                     .putExtra(ScreenTranslateService.EXTRA_CODE, res.resultCode)
                     .putExtra(ScreenTranslateService.EXTRA_DATA, data)
                 ContextCompat.startForegroundService(this, i)
-                toast("เริ่มแปลแล้ว กำลังเปิด PS Remote Play…")
-                openRemotePlay()
+                afterStart()
             } else toast("ต้องอนุญาตการจับภาพหน้าจอก่อน")
         }
 
@@ -96,6 +96,10 @@ class MainActivity : AppCompatActivity() {
             text = "GTA Translator"; textSize = 26f; paint.isFakeBoldText = true
         })
         note("แปลซับเกม PS5 เป็นภาษาไทยแบบ realtime\nอย่าลืมเปิดซับภาษาอังกฤษในเกม (Settings > Display > Subtitles)")
+
+        button("🧪 โหมดทดสอบการแปล (พิมพ์เอง / เลือกภาพหน้าจอ)") {
+            startActivity(Intent(this, TestActivity::class.java))
+        }
 
         title("1. ตัวแปล")
         val group = RadioGroup(this)
@@ -338,10 +342,28 @@ class MainActivity : AppCompatActivity() {
 
         title("3. แบบ A: เล่นผ่าน PS Remote Play บนมือถือเครื่องนี้")
         note("ต้องเปิด Remote Play ใน PS5 ก่อน (Settings > System > Remote Play)\nตอนขออนุญาตจับภาพ ให้เลือก \"ทั้งหน้าจอ\"")
-        button("▶ เริ่มแปล + เปิด PS Remote Play") { startScreenMode() }
+        button("▶ เริ่มแปล + เปิด PS Remote Play") {
+            afterStart = { toast("เริ่มแปลแล้ว กำลังเปิด PS Remote Play…"); openRemotePlay() }
+            startScreenMode()
+        }
         button("เปิด PS Remote Play อย่างเดียว") { openRemotePlay() }
         button("■ หยุดแปล") {
             startService(Intent(this, ScreenTranslateService::class.java).setAction(ScreenTranslateService.ACTION_STOP))
+        }
+
+        title("ทดลองกับ YouTube / แอปอื่น")
+        note("เปิดคลิปเกม GTA ที่มีซับภาษาอังกฤษบน YouTube แล้วหมุนจอแนวนอนเต็มจอ แอปจะแปลซับที่อยู่ในแถบซับ (ปรับตำแหน่งได้ในข้อ 2)")
+        button("▶ เริ่มแปล + เปิด YouTube") {
+            afterStart = {
+                toast("เริ่มแปลแล้ว เปิดคลิปที่มีซับภาษาอังกฤษได้เลย")
+                val yt = packageManager.getLaunchIntentForPackage("com.google.android.youtube")
+                startActivity(yt ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=gta+5+cutscene+subtitles")))
+            }
+            startScreenMode()
+        }
+        button("▶ เริ่มแปลอย่างเดียว (เปิดแอปไหนก็ได้เอง)") {
+            afterStart = { toast("เริ่มแปลแล้ว สลับไปแอปที่ต้องการได้เลย"); moveTaskToBack(true) }
+            startScreenMode()
         }
 
         title("3. แบบ B: ส่องกล้องไปที่จอทีวี")
@@ -372,7 +394,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun requestCapture() {
         if (ScreenTranslateService.running) {
-            toast("กำลังแปลอยู่แล้ว"); openRemotePlay(); return
+            toast("กำลังแปลอยู่แล้ว"); afterStart(); return
         }
         val mpm = getSystemService(MediaProjectionManager::class.java)
         val intent = if (Build.VERSION.SDK_INT >= 34)

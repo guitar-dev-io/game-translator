@@ -11,6 +11,7 @@
 
     <queries>
         <package android:name="com.playstation.remoteplay" />
+        <package android:name="com.google.android.youtube" />
     </queries>
 
     <application
@@ -34,6 +35,11 @@
             android:exported="false"
             android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.AppCompat.NoActionBar" />
+
+        <activity
+            android:name=".TestActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
 
         <service
             android:name=".ScreenTranslateService"
